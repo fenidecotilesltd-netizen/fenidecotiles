@@ -1129,11 +1129,28 @@
     // Supabase Client Connection
     const SUPABASE_URL = 'https://qccrfqcxopsrjfqvcxdx.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_wuxqBfLwyqXsFcDyKANYeg_xkzgy8v5';
+    const SUPABASE_PHOTO_BUCKET = 'feni-deco-tiles-photos';
     const supabaseClient = window.supabase
       ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
       : null;
 
-    // --- Supabase Sync Helpers ---
+    async function uploadPhotoToStorage(file, folder = 'general') {
+      if (!file) return '';
+      if (!supabaseClient) return '';
+      const ext = (file.name || 'img.jpg').split('.').pop() || 'jpg';
+      const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error } = await supabaseClient.storage
+        .from(SUPABASE_PHOTO_BUCKET)
+        .upload(filePath, file, { cacheControl: '3600', upsert: false });
+      if (error) {
+        console.error('Storage upload error:', error);
+        showToast('ছবি আপলোড হয়নি: ' + error.message);
+        return '';
+      }
+      const { data } = supabaseClient.storage.from(SUPABASE_PHOTO_BUCKET).getPublicUrl(filePath);
+      return data?.publicUrl || '';
+    }
+
     function saveLocalMasterData() {
       try {
         localStorage.setItem('fdt_master_areas', JSON.stringify(SALE_AREAS));
@@ -1886,15 +1903,15 @@
       listEl.innerHTML = DB.staff.map(s => {
         const isInactive = s.status === 'inactive';
         return `
-          <div class="flex items-center justify-between gap-2 p-2.5 border rounded-xl ${isInactive ? 'bg-rose-50/60 border-rose-200' : 'bg-slate-50'}">
+          <div class="p-3 border rounded-xl bg-slate-50 flex items-center justify-between gap-2">
             <div>
-              <div class="font-semibold text-slate-900">${s.name}</div>
-              <div class="text-[11px] text-slate-500">Status: <strong class="${isInactive ? 'text-rose-700' : 'text-emerald-700'}">${isInactive ? 'Inactive' : 'Active'}</strong></div>
+              <div class="font-bold text-slate-900">${s.name}</div>
+              <div class="text-[11px] text-slate-500">${s.role || 'Staff'} • Status: <strong class="${isInactive ? 'text-rose-700' : 'text-emerald-700'}">${isInactive ? 'Inactive' : 'Active'}</strong></div>
             </div>
-            <button type="button" onclick="toggleStaffStatus(${s.id})" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${isInactive ? 'bg-emerald-700 hover:bg-emerald-800 text-white' : 'bg-rose-600 hover:bg-rose-700 text-white'}">${isInactive ? 'Set Active' : 'Set Inactive'}</button>
+            <button type="button" onclick="toggleStaffStatus(${s.id})" class="px-3 py-1.5 rounded-lg text-xs font-bold ${isInactive ? 'bg-emerald-700 text-white' : 'bg-rose-600 text-white'}">${isInactive ? 'Activate' : 'Deactivate'}</button>
           </div>
         `;
-      }).join('') || `<div class="text-slate-400">No staff found.</div>`;
+      }).join('') || `<div class="text-xs text-slate-400 p-3 text-center border rounded-xl">No staff found.</div>`;
     }
 
     function toggleStaffStatus(staffId) {
@@ -1904,11 +1921,11 @@
       s.status = s.status === 'inactive' ? 'active' : 'inactive';
       saveLocalMasterData();
       sbSyncStaff(s);
-      showToast(`${s.name} is now ${s.status === 'inactive' ? 'Inactive' : 'Active'}.`);
+      showToast(`${s.name} is now ${s.status}!`);
       renderAll();
     }
 
-    function aeAddProduct(e) {
+    async function aeAddProduct(e) {
       e.preventDefault();
       const code = (document.getElementById('aeProdCode')?.value || '').trim();
       const name = document.getElementById('aeProdName').value.trim();
@@ -1917,19 +1934,18 @@
       if (!name) return showToast('Enter product name!');
       if (!photoFile) return showToast('Please upload a product photo!');
 
-      const reader = new FileReader();
-      reader.onload = ev => {
-        const nextId = DB.products.reduce((m, p) => Math.max(m, p.id), 0) + 1;
-        const newProd = { id: nextId, code: code || `FDT-${100 + nextId}`, name, price, factory: 0, shop: 0, opening: 0, photo: ev.target.result };
-        DB.products.push(newProd);
-        saveLocalMasterData();
-        sbSyncProduct(newProd);
-        logDailyActivity('factory', 'New Product', `Added Product: ${name}`, `Code: ${code || `FDT-${100 + nextId}`} • Rate: ${price.toLocaleString()} ৳`, price);
-        e.target.reset();
-        showToast(`Product "${name}" added with photo!`);
-        renderAll();
-      };
-      reader.readAsDataURL(photoFile);
+      showToast('ছবি আপলোড হচ্ছে...');
+      const photoUrl = await uploadPhotoToStorage(photoFile, 'products');
+      if (!photoUrl) return;
+      const nextId = DB.products.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+      const newProd = { id: nextId, code: code || `FDT-${100 + nextId}`, name, price, factory: 0, shop: 0, opening: 0, photo: photoUrl };
+      DB.products.push(newProd);
+      saveLocalMasterData();
+      sbSyncProduct(newProd);
+      logDailyActivity('factory', 'New Product', `Added Product: ${name}`, `Code: ${code || `FDT-${100 + nextId}`} • Rate: ${price.toLocaleString()} ৳`, price);
+      e.target.reset();
+      showToast(`Product "${name}" added with photo!`);
+      renderAll();
     }
 
     function openProdPhotoModal(prodId) {
@@ -1978,7 +1994,7 @@
       renderAll();
     }
 
-    function aeAddStaff(e) {
+    async function aeAddStaff(e) {
       e.preventDefault();
       const nameRaw = document.getElementById('aeStaffName').value.trim();
       const section = document.getElementById('aeStaffSection').value;
@@ -2030,9 +2046,9 @@
       };
 
       if (photoFile) {
-        const reader = new FileReader();
-        reader.onload = ev => saveStaff(ev.target.result);
-        reader.readAsDataURL(photoFile);
+        showToast('ছবি আপলোড হচ্ছে...');
+        const photoUrl = await uploadPhotoToStorage(photoFile, 'staff');
+        saveStaff(photoUrl);
       } else {
         saveStaff('');
       }
@@ -2054,7 +2070,7 @@
       renderAll();
     }
 
-    function aeAddMarketingOfficer(e) {
+    async function aeAddMarketingOfficer(e) {
       e.preventDefault();
       const name = (document.getElementById('aeMoName')?.value || '').trim();
       const phone = (document.getElementById('aeMoPhone')?.value || '').trim();
@@ -2076,9 +2092,9 @@
       };
 
       if (photoFile) {
-        const reader = new FileReader();
-        reader.onload = ev => saveOfficer(ev.target.result);
-        reader.readAsDataURL(photoFile);
+        showToast('ছবি আপলোড হচ্ছে...');
+        const photoUrl = await uploadPhotoToStorage(photoFile, 'marketing');
+        saveOfficer(photoUrl);
       } else {
         saveOfficer('');
       }
