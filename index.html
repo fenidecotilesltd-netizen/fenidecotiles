@@ -32,10 +32,22 @@
     }
 
     @media print {
+      @page { size: A4 portrait; margin: 6mm; }
       .no-print { display: none !important; }
-      body { background: #fff !important; margin: 0; padding: 0; }
+      body > *:not(#printModal) { display: none !important; }
+      html, body {
+        background: #fff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        height: auto !important;
+        min-height: 0 !important;
+      }
       #printModal {
         position: static !important;
+        inset: auto !important;
+        overflow: visible !important;
+        height: auto !important;
         background: #fff !important;
         padding: 0 !important;
         display: block !important;
@@ -44,12 +56,14 @@
         box-shadow: none !important;
         border: none !important;
         max-height: none !important;
+        overflow: visible !important;
         width: 100% !important;
         max-width: none !important;
         padding: 0 !important;
+        margin: 0 !important;
       }
-      .print-sheet.mode-a4 { width: 100% !important; padding: 0 !important; }
-      .print-sheet.mode-pos { width: 76mm !important; max-width: 76mm !important; padding: 0 !important; }
+      .print-sheet.mode-a4 { width: 100% !important; padding: 0 !important; border: none !important; font-size: 11px !important; }
+      .print-sheet.mode-pos { width: 76mm !important; max-width: 76mm !important; padding: 0 !important; border: none !important; }
     }
   </style>
 </head>
@@ -186,7 +200,7 @@
   </div>
 
   <!-- App Container -->
-  <div class="max-w-7xl mx-auto min-h-screen flex flex-col bg-slate-50 app-shell overflow-x-hidden">
+  <div class="max-w-7xl mx-auto min-h-screen flex flex-col bg-slate-50 app-shell overflow-x-hidden no-print">
     <!-- Header -->
     <header class="bg-slate-900 text-white px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3 no-print sticky top-0 z-30">
       <div class="flex items-center gap-2.5 sm:gap-3">
@@ -1538,7 +1552,7 @@
             return showToast('Login failed: ' + error.message);
           }
           applyUserByEmail(data?.user?.email || email);
-          await loadAllFromSupabase();
+          loadAllFromSupabase();
         } catch (err) {
           if (errBox) { errBox.innerText = 'সার্ভার সংযোগে সমস্যা হয়েছে।'; errBox.classList.remove('hidden'); }
           return showToast('Connection error!');
@@ -1749,7 +1763,7 @@
 
       document.getElementById('printSheet').innerHTML = `
         ${buildCopyHtml('Customer Copy', 'printQrBoxCustomer')}
-        <div class="my-6 border-t-2 border-dashed border-slate-400 pt-6" style="page-break-before: always; break-before: page;"></div>
+        <div class="my-6 border-t-2 border-dashed border-slate-400 pt-6"></div>
         ${buildCopyHtml(officeCopyLabel, 'printQrBoxOffice')}
       `;
       setPrintMode(DB.printMode);
