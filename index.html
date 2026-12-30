@@ -430,6 +430,10 @@
                   <label class="text-xs font-semibold text-slate-600">Paid Now (৳)</label>
                   <input id="sPaid" type="number" min="0" value="0" oninput="updateSalePreview()" class="w-full border rounded-xl p-2.5 bg-emerald-50 border-emerald-200 mt-1 font-bold text-emerald-900" />
                 </div>
+                <div>
+                  <label class="text-xs font-semibold text-slate-600">Note (Optional)</label>
+                  <textarea id="sNote" rows="2" placeholder="Delivery date, design note, etc." class="w-full border rounded-xl p-2.5 bg-slate-50 mt-1 text-xs"></textarea>
+                </div>
                 <button class="w-full bg-teal-700 hover:bg-teal-800 text-white py-3 rounded-xl font-bold text-sm shadow">Create Memo &amp; Print</button>
               </div>
               <div id="saleLivePreview" class="bg-slate-900 text-white rounded-2xl p-4 space-y-2 text-xs"></div>
@@ -915,7 +919,47 @@
 
         <!-- 11. AUDIT -->
         <section id="view-audit" class="view hidden space-y-4">
-          <h3 class="font-bold text-base">AI Mismatch & Audit Log</h3>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-bold text-base">AI Mismatch & Audit Log</h3>
+            <div class="flex items-center gap-2 text-xs">
+              <label for="auditMonthFilter" class="font-semibold text-slate-600">Month:</label>
+              <input id="auditMonthFilter" type="month" onchange="renderAudit()" class="border rounded-xl px-2.5 py-1.5 bg-white font-semibold text-slate-800" />
+            </div>
+          </div>
+          <div id="monthlyAuditSummary" class="bg-white rounded-2xl border p-4 space-y-3 text-xs"></div>
+          <div id="pairReconciliationCard" class="bg-white rounded-2xl border p-4 space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+              <div>
+                <h4 class="font-bold text-sm text-slate-900">Glass + Tiles Pair Reconciliation</h4>
+                <p class="text-[11px] text-slate-500">1 Tiles + 1 Glass = 1 Set • Add: Factory only • Edit/Delete: Admin only</p>
+              </div>
+              <span id="pairMismatchBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border">0 Sets</span>
+            </div>
+            <form id="pairEntryForm" onsubmit="submitPairEntry(event)" class="grid grid-cols-1 sm:grid-cols-5 gap-2 bg-slate-50 border rounded-xl p-3">
+              <input id="pairTilesIn" type="number" min="0" value="0" required placeholder="Tiles In" class="border rounded-lg p-2 bg-white" />
+              <input id="pairGlassIn" type="number" min="0" value="0" required placeholder="Glass In" class="border rounded-lg p-2 bg-white" />
+              <input id="pairBreakage" type="number" min="0" value="0" required placeholder="Breakage" class="border rounded-lg p-2 bg-white" />
+              <input id="pairNote" placeholder="Note (optional)" class="border rounded-lg p-2 bg-white" />
+              <button id="pairSubmitBtn" type="submit" class="bg-teal-700 hover:bg-teal-800 text-white rounded-lg font-bold py-2 px-3">+ Add (Factory)</button>
+            </form>
+            <div id="pairReconciliationSummary" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs border-collapse">
+                <thead>
+                  <tr class="bg-slate-100 text-left">
+                    <th class="p-2 border">Date</th>
+                    <th class="p-2 border text-right">Tiles In</th>
+                    <th class="p-2 border text-right">Glass In</th>
+                    <th class="p-2 border text-right">Breakage</th>
+                    <th class="p-2 border text-right">Sets Made</th>
+                    <th class="p-2 border">Note</th>
+                    <th class="p-2 border text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="pairReconciliationRows"></tbody>
+              </table>
+            </div>
+          </div>
           <div id="auditList" class="space-y-2 text-xs"></div>
         </section>
       </main>
@@ -1409,6 +1453,7 @@
       activeStaffLedgerId: null,
       marketingOfficers: [],
       productions: [],
+      pairLogs: [],
       audits: [
         { type: 'partial', msg: 'Unpaid Memo: Karim Tiles House (FDT-2026-001) has 1,400 BDT due.' }
       ]
@@ -1504,6 +1549,11 @@
         applyUserByEmail(email);
       }
 
+      try {
+        localStorage.setItem('fdt_logged_user', (email || '').trim().toLowerCase());
+      } catch (e) {}
+
+      resetSaleFormDraft();
       document.getElementById('loginModal')?.classList.add('hidden');
       document.body.classList.remove('overflow-hidden');
       renderAll();
@@ -1511,10 +1561,33 @@
       showToast(`Welcome, ${DB.userName}!`);
     }
 
+    function resetSaleFormDraft() {
+      DB.saleCart = [];
+      const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
+      };
+      setVal('sAreaFilter', 'All Areas');
+      setVal('sCust', '');
+      setVal('sCustSearch', '');
+      setVal('sMarketingRef', '');
+      setVal('sDiscount', 0);
+      setVal('sLabour', 0);
+      setVal('sPaid', 0);
+      setVal('sNote', '');
+      setVal('cartProdSearch', '');
+      setVal('cartQty', 1);
+      if (typeof renderSaleCart === 'function') renderSaleCart();
+    }
+
     async function doLogout() {
       if (supabaseClient) {
         try { await supabaseClient.auth.signOut(); } catch (e) {}
       }
+      try {
+        localStorage.removeItem('fdt_logged_user');
+      } catch (e) {}
+      resetSaleFormDraft();
       document.getElementById('loginPassword').value = '';
       openLogin();
       showToast('Successfully logged out!');
@@ -1607,8 +1680,9 @@
       `).join('');
       const finalGrandTotal = (Number(inv.total) || 0) + (Number(inv.prevDue) || 0);
       const finalDue = Math.max(finalGrandTotal - (Number(inv.paid) || 0), 0);
+      const officeCopyLabel = inv.scope === 'factory' ? 'Factory Copy' : 'Shop Copy';
 
-      document.getElementById('printSheet').innerHTML = `
+      const buildCopyHtml = (copyLabel, qrId) => `
         <div class="border-b-2 border-slate-900 pb-2.5 mb-2.5 flex flex-wrap justify-between items-start gap-2">
           <div class="flex items-center gap-2.5">
             <div class="w-10 h-10 rounded-lg bg-slate-900 p-1 flex items-center justify-center shrink-0">
@@ -1620,12 +1694,15 @@
             </div>
           </div>
           <div class="text-right text-[11px] bg-slate-50 border rounded-lg px-2.5 py-1.5">
-            <div class="text-[9px] uppercase tracking-wider font-bold text-slate-500">Sales Memo</div>
+            <div class="flex items-center justify-end gap-1.5">
+              <span class="text-[9px] uppercase tracking-wider font-bold text-slate-500">Sales Memo</span>
+              <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-900 text-white">${copyLabel}</span>
+            </div>
             <div class="font-bold text-xs text-slate-900">${inv.memo}</div>
             <div class="text-slate-600">${inv.date} ${inv.time ? '• ' + inv.time : ''}</div>
           </div>
           <div class="flex flex-col items-center bg-white border border-slate-300 rounded-lg p-1 shrink-0">
-            <div id="printQrBox" class="w-20 h-20 flex items-center justify-center"></div>
+            <div id="${qrId}" class="w-20 h-20 flex items-center justify-center"></div>
             <div class="text-[8px] font-bold text-slate-600 mt-0.5">Scan Memo</div>
           </div>
         </div>
@@ -1663,15 +1740,22 @@
             <div class="flex justify-between border-t border-slate-200 pt-1 text-xs font-extrabold text-rose-700"><span>Total Due:</span><span>${finalDue.toLocaleString()} ৳</span></div>
           </div>
         </div>
-        ${inv.note ? `<div class="mt-2 px-2 py-1 bg-amber-50 border border-amber-300 text-[10px] rounded-lg text-amber-900 font-medium">${inv.note}</div>` : ''}
+        ${inv.note ? `<div class="mt-2 px-2 py-1 bg-amber-50 border border-amber-300 text-[10px] rounded-lg text-amber-900 font-medium"><strong>Note:</strong> ${inv.note}</div>` : ''}
         <div class="mt-5 pt-2 border-t border-dashed border-slate-300 flex justify-between text-[10px] font-semibold text-slate-600">
           <span>Customer Signature</span>
           <span>Authorized Signature</span>
         </div>
       `;
+
+      document.getElementById('printSheet').innerHTML = `
+        ${buildCopyHtml('Customer Copy', 'printQrBoxCustomer')}
+        <div class="my-6 border-t-2 border-dashed border-slate-400 pt-6" style="page-break-before: always; break-before: page;"></div>
+        ${buildCopyHtml(officeCopyLabel, 'printQrBoxOffice')}
+      `;
       setPrintMode(DB.printMode);
       document.getElementById('printModal').classList.remove('hidden');
-      renderQrCode('printQrBox', inv.memo, 80);
+      renderQrCode('printQrBoxCustomer', inv.memo, 80);
+      renderQrCode('printQrBoxOffice', inv.memo, 80);
     }
 
     function openReceiptPrint(receiptNo) {
@@ -2039,6 +2123,12 @@
         const facDue = Math.max(facSale - facRec, 0);
         const facExp = facExps.reduce((a, b) => a + (Number(b.amt) || 0), 0);
 
+        const totalShopCashRec = DB.receipts
+          .filter(r => (r.scope || 'shop') === 'shop')
+          .reduce((a, b) => a + (Number(b.amount) || 0), 0);
+        const totalShopCash = totalShopCashRec - shopExp;
+        const totalFactoryCash = facRec - facExp;
+
         kpiEl.innerHTML = `
           <div class="col-span-2 lg:col-span-4 bg-slate-900 text-white rounded-2xl p-4 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2081,6 +2171,10 @@
               <div class="bg-white border border-blue-100 rounded-xl p-2"><div class="text-slate-500">Due</div><div class="font-bold text-rose-600">${shopDue.toLocaleString()} ৳</div></div>
               <div class="bg-white border border-blue-100 rounded-xl p-2"><div class="text-slate-500">Expense</div><div class="font-bold text-amber-700">${shopExp.toLocaleString()} ৳</div></div>
             </div>
+            <div class="border rounded-xl p-2.5 flex items-center justify-between text-xs ${totalShopCash >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}">
+              <span class="font-semibold ${totalShopCash >= 0 ? 'text-emerald-800' : 'text-rose-800'}">Total Shop Cash:</span>
+              <strong class="text-sm ${totalShopCash >= 0 ? 'text-emerald-800' : 'text-rose-700'}">${totalShopCash.toLocaleString()} ৳</strong>
+            </div>
           </div>
           <div class="col-span-2 bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 space-y-2">
             <div class="flex items-center justify-between">
@@ -2093,6 +2187,10 @@
               <div class="bg-white border border-amber-100 rounded-xl p-2"><div class="text-slate-500">Due</div><div class="font-bold text-rose-600">${facDue.toLocaleString()} ৳</div></div>
               <div class="bg-white border border-amber-100 rounded-xl p-2"><div class="text-slate-500">Expense</div><div class="font-bold text-amber-700">${facExp.toLocaleString()} ৳</div></div>
             </div>
+            <div class="border rounded-xl p-2.5 flex items-center justify-between text-xs ${totalFactoryCash >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}">
+              <span class="font-semibold ${totalFactoryCash >= 0 ? 'text-emerald-800' : 'text-rose-800'}">Total Factory Cash:</span>
+              <strong class="text-sm ${totalFactoryCash >= 0 ? 'text-emerald-800' : 'text-rose-700'}">${totalFactoryCash.toLocaleString()} ৳</strong>
+            </div>
           </div>
         `;
       } else if (activeScope === 'shop') {
@@ -2101,18 +2199,26 @@
         const todayExp = exps.filter(e => e.date === todayStr).reduce((a, b) => a + (Number(b.amt) || 0), 0);
         const todayRec = DB.receipts.filter(r => r.date === todayStr).reduce((a, b) => a + (Number(b.amount) || 0), 0);
         const yesterdayDue = invs.filter(i => i.date < todayStr).reduce((a, b) => a + Math.max((Number(b.total) || 0) - (Number(b.paid) || 0), 0), 0);
+        const totalShopCashReceived = DB.receipts
+          .filter(r => (r.scope || 'shop') === 'shop')
+          .reduce((a, b) => a + (Number(b.amount) || 0), 0);
+        const totalShopExpense = exps.reduce((a, b) => a + (Number(b.amt) || 0), 0);
+        const totalShopCash = totalShopCashReceived - totalShopExpense;
         kpiEl.innerHTML = `
           <div class="bg-white border rounded-2xl p-3"><div class="text-xs text-slate-500">Today's Sales</div><div class="text-xl font-bold text-blue-700">${todaySale.toLocaleString()} ৳</div></div>
           <div class="bg-white border rounded-2xl p-3"><div class="text-xs text-slate-500">Today's Expense</div><div class="text-xl font-bold text-amber-700">${todayExp.toLocaleString()} ৳</div></div>
           <div class="bg-white border rounded-2xl p-3"><div class="text-xs text-slate-500">Today's Received</div><div class="text-xl font-bold text-emerald-700">${todayRec.toLocaleString()} ৳</div></div>
           <div class="bg-white border rounded-2xl p-3"><div class="text-xs text-slate-500">Yesterday's Due</div><div class="text-xl font-bold text-rose-600">${yesterdayDue.toLocaleString()} ৳</div></div>
+          <div class="col-span-2 lg:col-span-4 border rounded-2xl p-3 ${totalShopCash >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}"><div class="text-xs ${totalShopCash >= 0 ? 'text-emerald-700' : 'text-rose-700'} font-semibold">Total Shop Cash</div><div class="text-2xl font-extrabold ${totalShopCash >= 0 ? 'text-emerald-800' : 'text-rose-700'}">${totalShopCash.toLocaleString()} ৳</div></div>
         `;
       } else {
+        const totalFactoryCash = rec - exp;
         kpiEl.innerHTML = `
           <div class="bg-white border rounded-2xl p-3"><div class="text-xs text-slate-500">Factory Sales</div><div class="text-xl font-bold text-blue-700">${sale.toLocaleString()} ৳</div></div>
           <div class="bg-white border rounded-2xl p-3"><div class="text-xs text-slate-500">Factory Received</div><div class="text-xl font-bold text-emerald-700">${rec.toLocaleString()} ৳</div></div>
           <div class="bg-white border rounded-2xl p-3"><div class="text-xs text-slate-500">Factory Expense</div><div class="text-xl font-bold text-amber-700">${exp.toLocaleString()} ৳</div></div>
           <div class="bg-white border rounded-2xl p-3"><div class="text-xs text-slate-500">Active Staff</div><div class="text-xl font-bold text-indigo-700">${DB.staff.length} Staff</div></div>
+          <div class="col-span-2 lg:col-span-4 border rounded-2xl p-3 ${totalFactoryCash >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}"><div class="text-xs ${totalFactoryCash >= 0 ? 'text-emerald-700' : 'text-rose-700'} font-semibold">Total Factory Cash</div><div class="text-2xl font-extrabold ${totalFactoryCash >= 0 ? 'text-emerald-800' : 'text-rose-700'}">${totalFactoryCash.toLocaleString()} ৳</div></div>
         `;
       }
 
@@ -2295,7 +2401,7 @@
     function clearDailyReportFilters() {
       const dateEl = document.getElementById('drFilterDate');
       const typeEl = document.getElementById('drFilterType');
-      if (dateEl) dateEl.value = '';
+      if (dateEl) dateEl.value = getTodayStr();
       if (typeEl) typeEl.value = 'all';
       renderDailyReports();
     }
@@ -2415,7 +2521,11 @@
     function renderDailyReports() {
       const listEl = document.getElementById('dailyReportList');
       const badgeEl = document.getElementById('dailyReportScopeBadge');
-      const dateFilter = (document.getElementById('drFilterDate')?.value || '').trim();
+      const dateEl = document.getElementById('drFilterDate');
+      const todayStr = getTodayStr();
+      if (dateEl && !dateEl.value) dateEl.value = todayStr;
+      const dateFilter = (dateEl?.value || '').trim();
+      const activeDate = dateFilter || todayStr;
       const typeFilter = (document.getElementById('drFilterType')?.value || 'all').trim();
       if (!listEl) return;
       const activeScope = DB.role === 'operator' ? 'factory' : DB.role === 'shop' ? 'shop' : DB.scope;
@@ -2423,7 +2533,7 @@
 
       const isAdmin = DB.role === 'admin';
       const visible = buildCombinedDailyFeed(activeScope)
-        .filter(r => !dateFilter || r.date === dateFilter)
+        .filter(r => r.date === activeDate)
         .filter(r => typeFilter === 'all' || (r.type || '').includes(typeFilter));
 
       listEl.innerHTML = visible.map(r => `
@@ -2926,8 +3036,9 @@
       if (DB.invoices.some(inv => inv.memo === memo)) {
         memo = memoPrefix + String(nextMemoNum) + '-' + String(Date.now()).slice(-3);
       }
-
-      const note = grandDue > 0 ? `Previous + Current Due Remaining: ${grandDue.toLocaleString()} BDT` : '';
+      const userNote = (document.getElementById('sNote')?.value || '').trim();
+      const dueNote = grandDue > 0 ? `Previous + Current Due Remaining: ${grandDue.toLocaleString()} BDT` : '';
+      const note = [userNote, dueNote].filter(Boolean).join(' • ');
       const summaryItem = items.length === 1 ? items[0].item : `${items[0].item} + ${items.length - 1} more`;
       const totalQty = items.reduce((a, b) => a + (Number(b.qty) || 0), 0);
       const nowTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
@@ -2961,6 +3072,7 @@
       setVal('sDiscount', 0);
       setVal('sLabour', 0);
       setVal('sPaid', 0);
+      setVal('sNote', '');
       setVal('sCust', '');
       setVal('sCustSearch', '');
       setVal('sAreaFilter', 'All Areas');
@@ -3644,191 +3756,402 @@
         method,
         note
       });
+      const ex = {
+        id: Date.now(),
+        scope: s.name.toLowerCase().includes('shop') ? 'shop' : 'factory',
+        cat: 'Salary Advance',
+        amt,
+        note: `${s.name} — ${note}`,
+        date: today,
+        author: DB.userName
+      };
+      DB.expenses.unshift(ex);
       sbSyncStaff(s);
-      logDailyActivity('factory', 'Salary Paid', `Paid ${s.name}`, `${method} • ${note}`, amt);
+      sbSyncExpense(ex);
+      logDailyActivity(ex.scope, 'Salary Paid', `Paid ${s.name}`, `${method} • ${note}`, amt);
       e.target.reset();
       showToast(`Paid ${amt.toLocaleString()} ৳ to ${s.name}!`);
       renderAll();
     }
 
-    function ensureMonthlyBaseSalaries() {
-      const today = getTodayStr();
-      const curMonth = today.slice(0, 7);
-      DB.staff.forEach(s => {
-        if (!Array.isArray(s.ledger)) s.ledger = [];
-        const hasMonthBase = s.ledger.some(l => l.type === 'Salary Added' && (l.month || (l.date || '').slice(0, 7)) === curMonth);
-        if (!hasMonthBase && s.joinedDate && s.joinedDate.slice(0, 7) <= curMonth && (Number(s.base) || 0) > 0) {
-          s.added = (Number(s.added) || 0) + Number(s.base);
-          s.ledger.unshift({
-            date: `${curMonth}-01`,
-            time: '09:00 AM',
-            month: curMonth,
-            type: 'Salary Added',
-            amount: Number(s.base),
-            paidBy: 'System (Auto)',
-            method: '-',
-            note: `Monthly base salary (${formatMonthLabel(curMonth)})`
-          });
-        }
-      });
-    }
-
-    function renderStaff() {
-      ensureMonthlyBaseSalaries();
-      const opts = `<option value="">-- Select Staff --</option>` + DB.staff.filter(s => s.status !== 'inactive').map(s => {
-        const due = Math.max((Number(s.added) || 0) - (Number(s.taken) || 0), 0);
-        return `<option value="${s.id}">${s.name} — Due: ${due.toLocaleString()} ৳</option>`;
-      }).join('');
-      const otSel = document.getElementById('otStaffSelect');
-      if (otSel) otSel.innerHTML = opts;
-      const spSel = document.getElementById('spStaffSelect');
-      if (spSel) spSel.innerHTML = opts;
-
-      const spForm = document.getElementById('staffPayForm');
-      if (spForm) spForm.classList.toggle('hidden', DB.role === 'operator');
-
-      const q = (document.getElementById('staffSearchInput')?.value || '').trim().toLowerCase();
-      const dueOnly = Boolean(document.getElementById('staffDueOnly')?.checked);
-      const isOperator = DB.role === 'operator';
-      const filtered = DB.staff
-        .filter(s => !isOperator || (s.name || '').toLowerCase().includes('factory'))
-        .filter(s => !q || s.name.toLowerCase().includes(q) || (s.joinedDate || '').includes(q))
-        .filter(s => !dueOnly || ((Number(s.added) || 0) - (Number(s.taken) || 0)) > 0);
-
-      document.getElementById('staffRows').innerHTML = filtered.map(s => {
-        const due = Math.max((Number(s.added) || 0) - (Number(s.taken) || 0), 0);
-        return `<tr onclick="openStaffLedger(${s.id})" class="hover:bg-teal-50/70 cursor-pointer transition"><td class="p-2 border font-semibold text-teal-800 hover:underline">${s.name}</td><td class="p-2 border text-xs text-slate-600">${s.joinedDate || '-'}</td><td class="p-2 border text-right">${Number(s.base || 0).toLocaleString()} ৳</td><td class="p-2 border text-right">${Number(s.added || 0).toLocaleString()} ৳</td><td class="p-2 border text-right text-emerald-700">${Number(s.taken || 0).toLocaleString()} ৳</td><td class="p-2 border text-right font-bold ${due > 0 ? 'text-rose-700' : 'text-slate-500'}">${due.toLocaleString()} ৳</td></tr>`;
-      }).join('') || `<tr><td colspan="6" class="p-4 border text-center text-slate-400">No staff found.</td></tr>`;
-
-      if (DB.activeStaffLedgerId !== null) renderStaffLedgerContent();
-    }
-
     function openStaffLedger(staffId) {
-      DB.activeStaffLedgerId = Number(staffId);
+      const s = DB.staff.find(x => x.id === Number(staffId));
+      if (!s) return;
+      DB.activeStaffLedgerId = s.id;
       document.getElementById('staffCards')?.classList.add('hidden');
       document.getElementById('staffLedgerPanel')?.classList.remove('hidden');
-      renderStaffLedgerContent();
+      renderStaffLedger();
     }
+
     function closeStaffLedger() {
       DB.activeStaffLedgerId = null;
       document.getElementById('staffLedgerPanel')?.classList.add('hidden');
       document.getElementById('staffCards')?.classList.remove('hidden');
     }
-    function renderStaffLedgerContent() {
+
+    function renderStaffLedger() {
       const s = DB.staff.find(x => x.id === Number(DB.activeStaffLedgerId));
       if (!s) return;
-      document.getElementById('slName').innerText = s.name;
-      document.getElementById('slMeta').innerText = `Joined: ${s.joinedDate || '-'} • Base Salary: ${Number(s.base || 0).toLocaleString()} ৳`;
-
+      const totalAdded = Number(s.added) || 0;
+      const totalPaid = Number(s.taken) || 0;
+      const due = Math.max(totalAdded - totalPaid, 0);
       const photoWrap = document.getElementById('slPhotoWrap');
       if (photoWrap) {
         photoWrap.innerHTML = s.photo
           ? `<img src="${s.photo}" alt="${s.name}" class="w-full h-full object-cover" />`
-          : `<span class="text-xs font-bold text-slate-500">${(s.name || 'S').charAt(0).toUpperCase()}</span>`;
+          : `<span class="text-sm font-bold text-slate-600">${(s.name || 'S').slice(0, 1).toUpperCase()}</span>`;
       }
-      const profileInfo = document.getElementById('slProfileInfo');
-      if (profileInfo) {
-        const hasInfo = s.role || s.phone || s.nid || s.address;
-        profileInfo.classList.toggle('hidden', !hasInfo);
-        if (hasInfo) {
-          profileInfo.innerHTML = `
-            ${s.role ? `<div>Role: <strong>${s.role}</strong></div>` : ''}
-            ${s.phone ? `<div>Phone: <strong>${s.phone}</strong></div>` : ''}
-            ${s.nid ? `<div>NID: <strong>${s.nid}</strong></div>` : ''}
-            ${s.address ? `<div>Address: <strong>${s.address}</strong></div>` : ''}
-          `;
+      document.getElementById('slName').innerText = s.name;
+      document.getElementById('slMeta').innerText = `Joined: ${s.joinedDate || '-'} • Base Salary: ${Number(s.base || 0).toLocaleString()} ৳ • Overtime: ${s.ot || 0} hrs`;
+      const profEl = document.getElementById('slProfileInfo');
+      if (profEl) {
+        const parts = [];
+        if (s.role) parts.push(`<span><strong>Role:</strong> ${s.role}</span>`);
+        if (s.phone) parts.push(`<span><strong>Phone:</strong> ${s.phone}</span>`);
+        if (s.nid) parts.push(`<span><strong>NID:</strong> ${s.nid}</span>`);
+        if (s.address) parts.push(`<span><strong>Address:</strong> ${s.address}</span>`);
+        if (parts.length) {
+          profEl.innerHTML = `<div class="flex flex-wrap gap-x-4 gap-y-1">${parts.join('')}</div>`;
+          profEl.classList.remove('hidden');
+        } else {
+          profEl.classList.add('hidden');
         }
       }
-
-      const added = Number(s.added) || 0;
-      const taken = Number(s.taken) || 0;
-      const due = Math.max(added - taken, 0);
       document.getElementById('slKpiCards').innerHTML = `
-        <div class="rounded-xl border border-blue-200 bg-blue-50 p-3"><div class="text-[11px] font-semibold text-blue-700">Base Salary</div><div class="text-lg font-extrabold text-blue-900">${Number(s.base || 0).toLocaleString()} ৳</div></div>
-        <div class="rounded-xl border border-teal-200 bg-teal-50 p-3"><div class="text-[11px] font-semibold text-teal-700">Total Added</div><div class="text-lg font-extrabold text-teal-900">${added.toLocaleString()} ৳</div></div>
-        <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3"><div class="text-[11px] font-semibold text-emerald-700">Total Paid</div><div class="text-lg font-extrabold text-emerald-900">${taken.toLocaleString()} ৳</div></div>
-        <div class="rounded-xl border ${due > 0 ? 'border-rose-300 bg-rose-50' : 'border-slate-200 bg-slate-50'} p-3"><div class="text-[11px] font-semibold ${due > 0 ? 'text-rose-700' : 'text-slate-600'}">Due Balance</div><div class="text-lg font-extrabold ${due > 0 ? 'text-rose-700' : 'text-slate-700'}">${due.toLocaleString()} ৳</div></div>
+        <div class="p-2.5 rounded-xl bg-slate-50 border">Base: <strong>${Number(s.base || 0).toLocaleString()} ৳</strong></div>
+        <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-200">Total Added: <strong class="text-blue-800">${totalAdded.toLocaleString()} ৳</strong></div>
+        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">Total Paid: <strong class="text-emerald-800">${totalPaid.toLocaleString()} ৳</strong></div>
+        <div class="p-2.5 rounded-xl ${due > 0 ? 'bg-rose-50 border-rose-200' : 'bg-slate-50'} border">Due: <strong class="${due > 0 ? 'text-rose-700' : 'text-slate-600'}">${due.toLocaleString()} ৳</strong></div>
       `;
-      const ledger = Array.isArray(s.ledger) ? s.ledger : [];
-      document.getElementById('slRows').innerHTML = ledger.map(l => {
-        const isPaid = l.type === 'Salary Paid';
-        const isOt = l.type === 'Overtime Added';
-        const badgeCls = isPaid ? 'bg-emerald-100 text-emerald-800' : isOt ? 'bg-blue-100 text-blue-800' : 'bg-teal-100 text-teal-800';
-        return `<tr><td class="p-2 border whitespace-nowrap">${l.date}${l.time ? ` <span class="text-[10px] text-slate-500">(${l.time})</span>` : ''}</td><td class="p-2 border font-medium text-slate-700">${formatMonthLabel(l.month || (l.date || '').slice(0, 7))}</td><td class="p-2 border"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeCls}">${l.type}</span></td><td class="p-2 border text-slate-700 font-medium">${l.paidBy || '-'}</td><td class="p-2 border text-slate-600">${l.method || '-'}</td><td class="p-2 border text-slate-700">${l.note || '-'}</td><td class="p-2 border text-right font-bold ${isPaid ? 'text-emerald-700' : 'text-slate-900'}">${isPaid ? '- ' : '+ '}${Number(l.amount || 0).toLocaleString()} ৳</td></tr>`;
+      const entries = Array.isArray(s.ledger) ? s.ledger : [];
+      document.getElementById('slRows').innerHTML = entries.map(en => {
+        const isPaid = en.type === 'Salary Paid';
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="p-2 border whitespace-nowrap">${en.date || '-'}${en.time ? `<div class="text-[10px] text-slate-400">${en.time}</div>` : ''}</td>
+            <td class="p-2 border whitespace-nowrap">${formatMonthLabel(en.month)}</td>
+            <td class="p-2 border"><span class="px-2 py-0.5 rounded text-[10px] font-bold ${isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}">${en.type}</span></td>
+            <td class="p-2 border text-slate-700">${en.paidBy || '-'}</td>
+            <td class="p-2 border text-slate-600">${en.method || '-'}</td>
+            <td class="p-2 border text-slate-600">${en.note || '-'}</td>
+            <td class="p-2 border text-right font-bold ${isPaid ? 'text-emerald-700' : 'text-blue-700'}">${isPaid ? '-' : '+'} ${Number(en.amount || 0).toLocaleString()} ৳</td>
+          </tr>
+        `;
       }).join('') || `<tr><td colspan="7" class="p-4 border text-center text-slate-400">No ledger entries found.</td></tr>`;
     }
 
-    function renderAudit() {
-      document.getElementById('auditList').innerHTML = DB.audits.map(a => `<div class="p-3 rounded-xl border ${a.type === 'theft' ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-amber-50 border-amber-200 text-amber-900'}"><strong>${a.type === 'theft' ? 'CRITICAL ALERT:' : 'NOTICE:'}</strong> ${a.msg}</div>`).join('');
+    function renderStaff() {
+      const otSel = document.getElementById('otStaffSelect');
+      if (otSel) {
+        const curOt = otSel.value;
+        otSel.innerHTML = `<option value="">-- Select Staff --</option>` + DB.staff.map(s => `<option value="${s.id}" ${String(s.id) === String(curOt) ? 'selected' : ''}>${s.name}</option>`).join('');
+      }
+      const spSel = document.getElementById('spStaffSelect');
+      if (spSel) {
+        const curSp = spSel.value;
+        spSel.innerHTML = `<option value="">-- Select Staff --</option>` + DB.staff.map(s => {
+          const due = Math.max((Number(s.added) || 0) - (Number(s.taken) || 0), 0);
+          return `<option value="${s.id}" ${String(s.id) === String(curSp) ? 'selected' : ''}>${s.name} (Due: ${due.toLocaleString()} ৳)</option>`;
+        }).join('');
+      }
+      const q = (document.getElementById('staffSearchInput')?.value || '').trim().toLowerCase();
+      const dueOnly = Boolean(document.getElementById('staffDueOnly')?.checked);
+      const isOperator = DB.role === 'operator';
+      const isShop = DB.role === 'shop';
+      const staffList = DB.staff
+        .filter(s => s.status !== 'inactive')
+        .filter(s => {
+          if (isOperator) return s.name.toLowerCase().includes('factory');
+          if (isShop) return s.name.toLowerCase().includes('shop');
+          return true;
+        })
+        .filter(s => !q || (s.name || '').toLowerCase().includes(q))
+        .map(s => ({ ...s, due: Math.max((Number(s.added) || 0) - (Number(s.taken) || 0), 0) }))
+        .filter(s => !dueOnly || s.due > 0);
+      document.getElementById('staffRows').innerHTML = staffList.map(s => `
+        <tr onclick="openStaffLedger(${s.id})" class="hover:bg-teal-50/70 cursor-pointer transition">
+          <td class="p-2 border font-semibold text-teal-800 hover:underline">${s.name}</td>
+          <td class="p-2 border text-xs text-slate-600">${s.joinedDate || '-'}</td>
+          <td class="p-2 border text-right">${Number(s.base || 0).toLocaleString()} ৳</td>
+          <td class="p-2 border text-right text-blue-700">${Number(s.added || 0).toLocaleString()} ৳</td>
+          <td class="p-2 border text-right text-emerald-700">${Number(s.taken || 0).toLocaleString()} ৳</td>
+          <td class="p-2 border text-right font-bold ${s.due > 0 ? 'text-rose-700' : 'text-slate-500'}">${s.due.toLocaleString()} ৳</td>
+        </tr>
+      `).join('') || `<tr><td colspan="6" class="p-4 border text-center text-slate-400">No staff found.</td></tr>`;
+      if (DB.activeStaffLedgerId !== null) renderStaffLedger();
     }
 
-    /* Floating AI Assistant */
+    function renderAudit() {
+      const el = document.getElementById('auditList');
+      const sumEl = document.getElementById('monthlyAuditSummary');
+      if (!el) return;
+
+      const monthInput = document.getElementById('auditMonthFilter');
+      if (monthInput && !monthInput.value) monthInput.value = getTodayStr().slice(0, 7);
+      const selectedMonth = (monthInput?.value || getTodayStr().slice(0, 7)).trim();
+
+      const mInvs = DB.invoices.filter(i => (i.date || '').startsWith(selectedMonth));
+      const mRecs = DB.receipts.filter(r => (r.date || '').startsWith(selectedMonth));
+      const mExps = DB.expenses.filter(e => (e.date || '').startsWith(selectedMonth));
+
+      const invSales = mInvs.reduce((a, b) => a + (Number(b.total) || 0), 0);
+      const invPaid = mInvs.reduce((a, b) => a + (Number(b.paid) || 0), 0);
+      const invDue = Math.max(invSales - invPaid, 0);
+      const recTotal = mRecs.reduce((a, b) => a + (Number(b.amount) || 0), 0);
+      const expTotal = mExps.reduce((a, b) => a + (Number(b.amt) || 0), 0);
+      const cashDiff = recTotal - invPaid;
+
+      const checks = [];
+      if (invDue > 0) {
+        checks.push({ type: 'partial', msg: `Pending Due in ${formatMonthLabel(selectedMonth)}: ${invDue.toLocaleString()} ৳ across ${mInvs.filter(i => (Number(i.total) || 0) - (Number(i.paid) || 0) > 0).length} memo(s).` });
+      }
+      if (cashDiff !== 0) {
+        checks.push({ type: 'theft', msg: `Receipt vs Invoice Paid Mismatch in ${formatMonthLabel(selectedMonth)}: Receipts ${recTotal.toLocaleString()} ৳ vs Invoice Paid ${invPaid.toLocaleString()} ৳ (Diff: ${cashDiff.toLocaleString()} ৳).` });
+      }
+      if (!checks.length) {
+        checks.push({ type: 'ok', msg: `No mismatch found in ${formatMonthLabel(selectedMonth)}. All invoices, receipts, and expenses match.` });
+      }
+
+      if (sumEl) {
+        sumEl.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+            <div class="font-bold text-slate-900">Monthly Audit Report — ${formatMonthLabel(selectedMonth)}</div>
+            <span class="px-2.5 py-0.5 rounded-full font-bold ${cashDiff === 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">${cashDiff === 0 ? 'Balanced' : 'Mismatch Found'}</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-200">Sales: <strong class="text-blue-800">${invSales.toLocaleString()} ৳</strong></div>
+            <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">Receipts: <strong class="text-emerald-800">${recTotal.toLocaleString()} ৳</strong></div>
+            <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200">Due: <strong class="text-rose-700">${invDue.toLocaleString()} ৳</strong></div>
+            <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200">Expense: <strong class="text-amber-800">${expTotal.toLocaleString()} ৳</strong></div>
+          </div>
+        `;
+      }
+
+      const combinedAudits = [...checks, ...DB.audits];
+      el.innerHTML = combinedAudits.map(a => `<div class="p-3 rounded-xl border ${a.type === 'theft' ? 'bg-rose-50 border-rose-200 text-rose-900' : a.type === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}">${a.msg}</div>`).join('');
+      renderPairReconciliation();
+    }
+
+    function submitPairEntry(e) {
+      e.preventDefault();
+      if (DB.role !== 'operator') return showToast('Only Factory can add Glass + Tiles pair entries!');
+      const tilesIn = Math.max(Number(document.getElementById('pairTilesIn')?.value) || 0, 0);
+      const glassIn = Math.max(Number(document.getElementById('pairGlassIn')?.value) || 0, 0);
+      const breakage = Math.max(Number(document.getElementById('pairBreakage')?.value) || 0, 0);
+      const note = (document.getElementById('pairNote')?.value || '').trim();
+      if (tilesIn <= 0 && glassIn <= 0 && breakage <= 0) return showToast('Enter Tiles In, Glass In, or Breakage!');
+      DB.pairLogs.unshift({
+        id: Date.now(),
+        date: getTodayStr(),
+        tilesIn,
+        glassIn,
+        breakage,
+        note,
+        by: DB.userName || 'Factory'
+      });
+      e.target.reset();
+      document.getElementById('pairTilesIn').value = 0;
+      document.getElementById('pairGlassIn').value = 0;
+      document.getElementById('pairBreakage').value = 0;
+      showToast('Factory pair entry added!');
+      renderPairReconciliation();
+    }
+
+    function editPairEntry(id) {
+      if (DB.role !== 'admin') return showToast('Only Admin can edit pair entries!');
+      const rec = DB.pairLogs.find(x => String(x.id) === String(id));
+      if (!rec) return;
+      const t = Number(window.prompt('Tiles In:', rec.tilesIn));
+      const g = Number(window.prompt('Glass In:', rec.glassIn));
+      const b = Number(window.prompt('Breakage:', rec.breakage));
+      if ([t, g, b].some(n => !Number.isFinite(n) || n < 0)) return showToast('Invalid values!');
+      rec.tilesIn = t;
+      rec.glassIn = g;
+      rec.breakage = b;
+      showToast('Pair entry updated!');
+      renderPairReconciliation();
+    }
+
+    function deletePairEntry(id) {
+      if (DB.role !== 'admin') return showToast('Only Admin can delete pair entries!');
+      const rec = DB.pairLogs.find(x => String(x.id) === String(id));
+      if (!rec) return;
+      openAdminDelModal(`আপনি কি নিশ্চিত এই Pair Entry (${rec.date}) ডিলিট করতে চান?`, () => {
+        DB.pairLogs = DB.pairLogs.filter(x => String(x.id) !== String(id));
+        showToast('Pair entry deleted!');
+        renderPairReconciliation();
+      });
+    }
+
+    function renderPairReconciliation() {
+      const formEl = document.getElementById('pairEntryForm');
+      const btnEl = document.getElementById('pairSubmitBtn');
+      const sumEl = document.getElementById('pairReconciliationSummary');
+      const rowsEl = document.getElementById('pairReconciliationRows');
+      const badgeEl = document.getElementById('pairMismatchBadge');
+      if (!rowsEl) return;
+
+      const canFactoryAdd = DB.role === 'operator';
+      if (formEl) {
+        formEl.querySelectorAll('input').forEach(inp => { inp.disabled = !canFactoryAdd; });
+        if (btnEl) {
+          btnEl.disabled = !canFactoryAdd;
+          btnEl.className = canFactoryAdd
+            ? 'bg-teal-700 hover:bg-teal-800 text-white rounded-lg font-bold py-2 px-3'
+            : 'bg-slate-300 text-slate-600 rounded-lg font-bold py-2 px-3 cursor-not-allowed';
+          btnEl.innerText = canFactoryAdd ? '+ Add (Factory)' : 'Factory Only';
+        }
+      }
+
+      const tilesTotal = DB.pairLogs.reduce((a, b) => a + (Number(b.tilesIn) || 0), 0);
+      const glassTotal = DB.pairLogs.reduce((a, b) => a + (Number(b.glassIn) || 0), 0);
+      const breakageTotal = DB.pairLogs.reduce((a, b) => a + (Number(b.breakage) || 0), 0);
+      const setsMade = Math.max(Math.min(tilesTotal, glassTotal) - breakageTotal, 0);
+      const billedQty = DB.invoices.reduce((a, b) => a + (Number(b.qty) || 0), 0);
+      const remainingSets = setsMade - billedQty;
+
+      if (sumEl) {
+        sumEl.innerHTML = `
+          <div class="p-2 rounded-xl bg-slate-50 border">Tiles In: <strong>${tilesTotal.toLocaleString()}</strong></div>
+          <div class="p-2 rounded-xl bg-slate-50 border">Glass In: <strong>${glassTotal.toLocaleString()}</strong></div>
+          <div class="p-2 rounded-xl bg-amber-50 border border-amber-200">Breakage: <strong class="text-amber-800">${breakageTotal.toLocaleString()}</strong></div>
+          <div class="p-2 rounded-xl bg-blue-50 border border-blue-200">Billed: <strong class="text-blue-800">${billedQty.toLocaleString()}</strong></div>
+          <div class="p-2 rounded-xl ${remainingSets < 0 ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50 border-emerald-200'} border">Balance Sets: <strong class="${remainingSets < 0 ? 'text-rose-700' : 'text-emerald-800'}">${remainingSets.toLocaleString()}</strong></div>
+        `;
+      }
+      if (badgeEl) {
+        badgeEl.innerText = `${setsMade.toLocaleString()} Sets Made`;
+        badgeEl.className = remainingSets < 0
+          ? 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200'
+          : 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+      }
+
+      const isAdmin = DB.role === 'admin';
+      rowsEl.innerHTML = DB.pairLogs.map(r => {
+        const sets = Math.max(Math.min(Number(r.tilesIn) || 0, Number(r.glassIn) || 0) - (Number(r.breakage) || 0), 0);
+        return `
+          <tr>
+            <td class="p-2 border">${r.date}</td>
+            <td class="p-2 border text-right">${Number(r.tilesIn || 0).toLocaleString()}</td>
+            <td class="p-2 border text-right">${Number(r.glassIn || 0).toLocaleString()}</td>
+            <td class="p-2 border text-right text-amber-700">${Number(r.breakage || 0).toLocaleString()}</td>
+            <td class="p-2 border text-right font-bold text-teal-800">${sets.toLocaleString()}</td>
+            <td class="p-2 border">${r.note || '-'}</td>
+            <td class="p-2 border text-center whitespace-nowrap">
+              ${isAdmin ? `
+                <button type="button" onclick="editPairEntry(${r.id})" class="bg-slate-800 text-white px-2 py-1 rounded text-[11px] font-semibold">Edit</button>
+                <button type="button" onclick="deletePairEntry(${r.id})" class="ml-1 bg-rose-600 text-white px-2 py-1 rounded text-[11px] font-semibold">Delete</button>
+              ` : `<span class="text-slate-400">Admin only</span>`}
+            </td>
+          </tr>
+        `;
+      }).join('') || `<tr><td colspan="7" class="p-3 border text-center text-slate-400">No pair entries yet.</td></tr>`;
+    }
+
+    // --- Live Floating AI Assistant (Smart Business Insights) ---
     function toggleAI() {
       const panel = document.getElementById('aiPanel');
+      if (!panel) return;
       panel.classList.toggle('hidden');
-      if (!panel.classList.contains('hidden')) document.getElementById('aiInput')?.focus();
+      if (!panel.classList.contains('hidden')) {
+        document.getElementById('aiInput')?.focus();
+      }
     }
 
-    function appendAIMessage(sender, html) {
+    function appendAIMessage(sender, htmlText) {
       const box = document.getElementById('aiMessages');
       if (!box) return;
       const div = document.createElement('div');
       div.className = sender === 'user'
-        ? 'bg-teal-700 text-white rounded-xl p-2 ml-6'
-        : 'bg-white border rounded-xl p-2 mr-6 text-slate-700';
-      div.innerHTML = html;
+        ? 'bg-teal-700 text-white rounded-xl p-2 ml-8 text-right'
+        : 'bg-white border rounded-xl p-2 mr-6 text-slate-800';
+      div.innerHTML = htmlText;
       box.appendChild(div);
       box.scrollTop = box.scrollHeight;
     }
 
-    async function handleAISubmit(e) {
+    function getSmartAIReply(query) {
+      const q = (query || '').toLowerCase();
+      const totalSales = DB.invoices.reduce((a, b) => a + (Number(b.total) || 0), 0);
+      const totalPaid = DB.invoices.reduce((a, b) => a + (Number(b.paid) || 0), 0);
+      const totalDue = Math.max(totalSales - totalPaid, 0);
+      const totalExp = DB.expenses.reduce((a, b) => a + (Number(b.amt) || 0), 0);
+      const totalFacStock = DB.products.reduce((a, b) => a + (Number(b.factory) || 0), 0);
+      const totalShopStock = DB.products.reduce((a, b) => a + (Number(b.shop) || 0), 0);
+      const totalOpenStock = DB.products.reduce((a, b) => a + (Number(b.opening) || 0), 0);
+      const pendingMemos = DB.invoices.filter(i => (Number(i.total) || 0) - (Number(i.paid) || 0) > 0).length;
+
+      if (q.includes('sale') || q.includes('সেল') || q.includes('বিক্রি')) {
+        return `মোট সেলস (Total Sales): <strong>${totalSales.toLocaleString()} ৳</strong><br>মোট রিসিভড: <strong>${totalPaid.toLocaleString()} ৳</strong><br>মোট মেমো: <strong>${DB.invoices.length} টি</strong>`;
+      }
+      if (q.includes('due') || q.includes('বাকি') || q.includes('পেন্ডিং') || q.includes('pending')) {
+        return `মোট বাকি (Total Due): <strong class="text-rose-700">${totalDue.toLocaleString()} ৳</strong><br>পেন্ডিং মেমো সংখ্যা: <strong>${pendingMemos} টি</strong>`;
+      }
+      if (q.includes('expense') || q.includes('খরচ') || q.includes('ব্যয়')) {
+        return `মোট খরচ (Total Expense): <strong class="text-amber-700">${totalExp.toLocaleString()} ৳</strong><br>মোট ভাউচার: <strong>${DB.expenses.length} টি</strong>`;
+      }
+      if (q.includes('stock') || q.includes('স্টক') || q.includes('মাল') || q.includes('প্রোডাক্ট')) {
+        return `বর্তমান স্টক সারসংক্ষেপ:<br>• Factory: <strong>${totalFacStock.toLocaleString()} pcs</strong><br>• Shop (New): <strong>${totalShopStock.toLocaleString()} pcs</strong><br>• Opening: <strong>${totalOpenStock.toLocaleString()} pcs</strong><br>• মোট: <strong>${(totalFacStock + totalShopStock + totalOpenStock).toLocaleString()} pcs</strong>`;
+      }
+      if (q.includes('staff') || q.includes('স্টাফ') || q.includes('বেতন') || q.includes('salary')) {
+        const staffDue = DB.staff.reduce((a, s) => a + Math.max((Number(s.added) || 0) - (Number(s.taken) || 0), 0), 0);
+        return `মোট স্টাফ: <strong>${DB.staff.length} জন</strong><br>স্টাফদের মোট বাকি বেতন: <strong class="text-rose-700">${staffDue.toLocaleString()} ৳</strong>`;
+      }
+      if (q.includes('hi') || q.includes('hello') || q.includes('সালাম') || q.includes('হ্যালো')) {
+        return `ওয়ালাইকুমুস সালাম! আমি আপনার লাইভ বিজনেস অ্যাসিস্ট্যান্ট। সেলস, বাকি (due), স্টক, খরচ বা স্টাফ বেতন নিয়ে যেকোনো প্রশ্ন করুন।`;
+      }
+      return `বর্তমান হিসাব সারসংক্ষেপ:<br>• সেলস: <strong>${totalSales.toLocaleString()} ৳</strong><br>• রিসিভড: <strong>${totalPaid.toLocaleString()} ৳</strong><br>• বাকি (Due): <strong class="text-rose-700">${totalDue.toLocaleString()} ৳</strong><br>• খরচ: <strong class="text-amber-700">${totalExp.toLocaleString()} ৳</strong><br>• মোট স্টক: <strong>${(totalFacStock + totalShopStock + totalOpenStock).toLocaleString()} pcs</strong>`;
+    }
+
+    function handleAISubmit(e) {
       e.preventDefault();
       const input = document.getElementById('aiInput');
       const q = (input?.value || '').trim();
       if (!q) return;
-      input.value = '';
       appendAIMessage('user', q);
-      const reply = getLocalAIReply(q);
-      appendAIMessage('ai', reply);
-    }
-
-    function getLocalAIReply(q) {
-      const t = q.toLowerCase();
-      const totalSale = DB.invoices.reduce((a, b) => a + (Number(b.total) || 0), 0);
-      const totalPaid = DB.invoices.reduce((a, b) => a + (Number(b.paid) || 0), 0);
-      const totalDue = Math.max(totalSale - totalPaid, 0);
-      const totalExp = DB.expenses.reduce((a, b) => a + (Number(b.amt) || 0), 0);
-
-      if (t.includes('due') || t.includes('বাকি')) {
-        const unpaidCount = DB.invoices.filter(i => (Number(i.total) || 0) - (Number(i.paid) || 0) > 0).length;
-        return `বর্তমানে মোট বাকি (Due): <strong>${totalDue.toLocaleString()} ৳</strong> (${unpaidCount} টি মেমো বাকি আছে)।`;
-      }
-      if (t.includes('sale') || t.includes('সেল') || t.includes('বিক্রি')) {
-        return `মোট সেলস (Sales): <strong>${totalSale.toLocaleString()} ৳</strong> এবং রিসিভ হয়েছে <strong>${totalPaid.toLocaleString()} ৳</strong>।`;
-      }
-      if (t.includes('expense') || t.includes('খরচ')) {
-        return `মোট খরচ (Expense): <strong>${totalExp.toLocaleString()} ৳</strong>।`;
-      }
-      if (t.includes('stock') || t.includes('স্টক')) {
-        return DB.products.map(p => `• <strong>${p.name}</strong>: Factory ${p.factory}, Shop ${p.shop}, Opening ${p.opening}`).join('<br>');
-      }
-      return `আমি আপনার লাইভ হিসাব দেখতে পাচ্ছি:<br>• সেলস: <strong>${totalSale.toLocaleString()} ৳</strong><br>• রিসিভ: <strong>${totalPaid.toLocaleString()} ৳</strong><br>• বাকি: <strong>${totalDue.toLocaleString()} ৳</strong><br>• খরচ: <strong>${totalExp.toLocaleString()} ৳</strong>`;
+      input.value = '';
+      setTimeout(() => {
+        appendAIMessage('ai', getSmartAIReply(q));
+      }, 250);
     }
 
     loadLocalMasterData();
     renderAll();
 
-    // Auto-restore Supabase session on reload
-    if (supabaseClient) {
-      supabaseClient.auth.getSession().then(({ data }) => {
-        if (data?.session?.user) {
-          applyUserByEmail(data.session.user.email);
+    // Auto-restore Supabase session on refresh
+    (async function restoreSession() {
+      let savedEmail = '';
+      try {
+        savedEmail = (localStorage.getItem('fdt_logged_user') || '').trim();
+      } catch (e) {}
+
+      if (savedEmail) {
+        applyUserByEmail(savedEmail);
+        document.getElementById('loginModal')?.classList.add('hidden');
+        document.body.classList.remove('overflow-hidden');
+        renderAll();
+        goTab('dash');
+        if (supabaseClient) {
+          await loadAllFromSupabase();
+        }
+        return;
+      }
+
+      if (!supabaseClient) return;
+      try {
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        if (session?.user?.email) {
+          applyUserByEmail(session.user.email);
+          try {
+            localStorage.setItem('fdt_logged_user', session.user.email.trim().toLowerCase());
+          } catch (e) {}
           document.getElementById('loginModal')?.classList.add('hidden');
           document.body.classList.remove('overflow-hidden');
-          loadAllFromSupabase();
+          await loadAllFromSupabase();
+          goTab('dash');
         }
-      });
-    }
+      } catch (e) {}
+    })();
   </script>
 </body>
 </html>
